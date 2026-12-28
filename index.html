@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Today's Chores</title>
+<style>
+  :root { --bg:#f4f6fb; --card:#fff; --accent:#4f46e5; --done:#16a34a; --text:#1f2937; --muted:#6b7280; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width:640px; margin:0 auto; padding:24px 16px 48px; }
+  h1 { margin:0 0 4px; }
+  .date { color:var(--muted); margin-bottom:20px; }
+  .card { background:var(--card); border-radius:14px; padding:16px; margin-bottom:16px; box-shadow:0 1px 4px rgba(0,0,0,.08); }
+  .who { display:flex; gap:8px; }
+  .who button { flex:1; padding:10px; border:2px solid #d1d5db; border-radius:10px; background:#fff; font-size:1rem; cursor:pointer; }
+  .who button.active { border-color:var(--accent); background:var(--accent); color:#fff; font-weight:600; }
+  .progress { height:10px; background:#e5e7eb; border-radius:99px; overflow:hidden; margin:8px 0; }
+  .bar { height:100%; width:0; background:var(--done); transition:width .3s; }
+  ul { list-style:none; margin:0; padding:0; }
+  li.task { display:flex; align-items:center; gap:12px; padding:12px 4px; border-bottom:1px solid #eee; }
+  li.task:last-child { border-bottom:0; }
+  li.task input { width:22px; height:22px; accent-color:var(--done); cursor:pointer; }
+  li.task label { flex:1; cursor:pointer; }
+  li.task.done label { text-decoration:line-through; color:var(--muted); }
+  .badge { font-size:.75rem; padding:2px 8px; border-radius:99px; background:#dcfce7; color:#166534; }
+  .log li { padding:8px 0; border-bottom:1px solid #eee; font-size:.95rem; }
+  .log li:last-child { border-bottom:0; }
+  .muted { color:var(--muted); }
+  .row { display:flex; justify-content:space-between; align-items:center; }
+  .link { background:none; border:0; color:var(--accent); cursor:pointer; font-size:.85rem; }
+  .add { display:flex; gap:8px; margin-top:12px; }
+  .add input { flex:1; padding:10px; border:1px solid #d1d5db; border-radius:10px; font-size:1rem; }
+  .add button { padding:10px 16px; border:0; border-radius:10px; background:var(--accent); color:#fff; cursor:pointer; }
+</style>
+</head>
+<body>
+<main>
+  <h1>🏠 Today's Chores</h1>
+  <div class="date" id="date"></div>
+
+  <div class="card">
+    <div class="muted" style="margin-bottom:8px">Who's ticking off tasks?</div>
+    <div class="who" id="who"></div>
+  </div>
+
+  <div class="card">
+    <div class="row"><strong id="count"></strong><button class="link" id="reset">Reset today</button></div>
+    <div class="progress"><div class="bar" id="bar"></div></div>
+    <ul id="tasks"></ul>
+    <form class="add" id="addForm">
+      <input id="newTask" placeholder="Add another task…" autocomplete="off">
+      <button>Add</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <div class="row"><strong>Completion log</strong><button class="link" id="clearLog">Clear log</button></div>
+    <ul class="log" id="log"></ul>
+  </div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script>
+const PEOPLE = ['Mahad', 'Hina'];
+const cfg = window.CHORES_CONFIG;
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+const fmt = iso => new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+
+if (!cfg || cfg.SUPABASE_URL.startsWith('PASTE')) {
+  document.querySelector('main').innerHTML = '<div class="card"><strong>Not configured yet.</strong><p>Add your Supabase URL and anon key to <code>config.js</code>.</p></div>';
+  throw new Error('Missing Supabase config');
+}
+const db = supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
+
+let person = localStorage.getItem('chores-person') || PEOPLE[0];
+let tasks = [], log = [];
+
+async function load() {
+  const [t, l] = await Promise.all([
+    db.from('tasks').select('*').order('id'),
+    db.from('log').select('*').order('at', { ascending: false }).limit(100)
+  ]);
+  if (t.error || l.error) { alert('Could not load data: ' + (t.error || l.error).message); return; }
+  tasks = t.data; log = l.data;
+  render();
+}
+
+async function toggle(id) {
+  const t = tasks.find(t => t.id === id);
+  const now = new Date().toISOString();
+  const completing = !t.done_by;
+  const upd = completing ? { done_by: person, done_at: now } : { done_by: null, done_at: null };
+  const { error } = await db.from('tasks').update(upd).eq('id', id);
+  if (error) { alert(error.message); return load(); }
+  await db.from('log').insert({ task_text: t.text, person, action: completing ? 'completed' : 'unticked', at: now });
+  load();
+}
+
+function render() {
+  document.getElementById('date').textContent = new Date().toLocaleDateString([], { weekday:'long', month:'long', day:'numeric' });
+
+  const who = document.getElementById('who');
+  who.innerHTML = PEOPLE.map(p => `<button class="${p === person ? 'active' : ''}" data-p="${p}">${p}</button>`).join('');
+  who.querySelectorAll('button').forEach(b => b.onclick = () => { person = b.dataset.p; localStorage.setItem('chores-person', person); render(); });
+
+  const done = tasks.filter(t => t.done_by).length;
+  document.getElementById('count').textContent = `${done} of ${tasks.length} done`;
+  document.getElementById('bar').style.width = (tasks.length ? done / tasks.length * 100 : 0) + '%';
+
+  document.getElementById('tasks').innerHTML = tasks.map(t => `
+    <li class="task ${t.done_by ? 'done' : ''}">
+      <input type="checkbox" id="t${t.id}" ${t.done_by ? 'checked' : ''}>
+      <label for="t${t.id}">${esc(t.text)}</label>
+      ${t.done_by ? `<span class="badge">${esc(t.done_by)}</span>` : ''}
+    </li>`).join('');
+  tasks.forEach(t => document.getElementById('t' + t.id).onchange = () => toggle(t.id));
+
+  document.getElementById('log').innerHTML = log.length
+    ? log.map(l => `<li>${l.action === 'completed' ? '✅' : '↩️'} <strong>${esc(l.person)}</strong> ${l.action} “${esc(l.task_text)}” <span class="muted">— ${fmt(l.at)}</span></li>`).join('')
+    : '<li class="muted">Nothing completed yet.</li>';
+}
+
+document.getElementById('addForm').onsubmit = async e => {
+  e.preventDefault();
+  const input = document.getElementById('newTask');
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = '';
+  await db.from('tasks').insert({ text });
+  load();
+};
+document.getElementById('reset').onclick = async () => {
+  if (confirm('Untick all tasks? The log is kept.')) {
+    await db.from('tasks').update({ done_by: null, done_at: null }).not('id', 'is', null);
+    load();
+  }
+};
+document.getElementById('clearLog').onclick = async () => {
+  if (confirm('Clear the whole log for everyone?')) {
+    await db.from('log').delete().not('id', 'is', null);
+    load();
+  }
+};
+
+db.channel('chores').on('postgres_changes', { event: '*', schema: 'public' }, load).subscribe();
+load();
+</script>
+</body>
+</html>

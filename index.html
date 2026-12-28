@@ -37,6 +37,16 @@
 </head>
 <body>
 <main>
+  <div class="card" id="loginCard" style="display:none">
+    <h2 style="margin-top:0">Sign in</h2>
+    <form class="add" id="loginForm" style="flex-direction:column">
+      <input id="email" type="email" placeholder="Email" autocomplete="username" required>
+      <input id="password" type="password" placeholder="Password" autocomplete="current-password" required>
+      <button>Sign in</button>
+      <div id="loginError" style="color:#dc2626"></div>
+    </form>
+  </div>
+  <div id="app" style="display:none">
   <h1>🏠 Chores Tracker</h1>
   <div class="date">Ongoing list for Mahad &amp; Hina</div>
 
@@ -58,6 +68,8 @@
   <div class="card">
     <div class="row"><strong>Completion log</strong><button class="link" id="clearLog">Clear log</button></div>
     <ul class="log" id="log"></ul>
+  </div>
+  <div style="text-align:center"><button class="link" id="signOut">Sign out</button></div>
   </div>
 </main>
 
@@ -137,8 +149,31 @@ document.getElementById('clearLog').onclick = async () => {
   }
 };
 
-db.channel('chores').on('postgres_changes', { event: '*', schema: 'public' }, load).subscribe();
-load();
+let channel = null;
+function showApp(signedIn) {
+  document.getElementById('app').style.display = signedIn ? '' : 'none';
+  document.getElementById('loginCard').style.display = signedIn ? 'none' : '';
+  if (signedIn && !channel) {
+    load();
+    channel = db.channel('chores').on('postgres_changes', { event: '*', schema: 'public' }, load).subscribe();
+  } else if (!signedIn && channel) {
+    db.removeChannel(channel); channel = null;
+    tasks = []; log = [];
+  }
+}
+
+document.getElementById('loginForm').onsubmit = async e => {
+  e.preventDefault();
+  const { error } = await db.auth.signInWithPassword({
+    email: document.getElementById('email').value.trim(),
+    password: document.getElementById('password').value
+  });
+  document.getElementById('loginError').textContent = error ? 'Wrong email or password.' : '';
+};
+document.getElementById('signOut').onclick = () => db.auth.signOut();
+
+db.auth.onAuthStateChange((_event, session) => showApp(!!session));
+db.auth.getSession().then(({ data }) => showApp(!!data.session));
 </script>
 </body>
 </html>

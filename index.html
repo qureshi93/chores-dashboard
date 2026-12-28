@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Today's Chores</title>
+<title>Chores Tracker</title>
 <style>
   :root { --bg:#f4f6fb; --card:#fff; --accent:#4f46e5; --done:#16a34a; --text:#1f2937; --muted:#6b7280; }
   * { box-sizing:border-box; }
@@ -22,6 +22,7 @@
   li.task:last-child { border-bottom:0; }
   li.task input { width:22px; height:22px; accent-color:var(--done); cursor:pointer; }
   li.task label { flex:1; cursor:pointer; }
+  li.task label small { display:block; font-size:.75rem; text-decoration:none; }
   li.task.done label { text-decoration:line-through; color:var(--muted); }
   .badge { font-size:.75rem; padding:2px 8px; border-radius:99px; background:#dcfce7; color:#166534; }
   .log li { padding:8px 0; border-bottom:1px solid #eee; font-size:.95rem; }
@@ -36,8 +37,8 @@
 </head>
 <body>
 <main>
-  <h1>🏠 Today's Chores</h1>
-  <div class="date" id="date"></div>
+  <h1>🏠 Chores Tracker</h1>
+  <div class="date">Ongoing list for Mahad &amp; Hina</div>
 
   <div class="card">
     <div class="muted" style="margin-bottom:8px">Who's ticking off tasks?</div>
@@ -45,7 +46,7 @@
   </div>
 
   <div class="card">
-    <div class="row"><strong id="count"></strong><button class="link" id="reset">Reset today</button></div>
+    <div class="row"><strong id="count"></strong></div>
     <div class="progress"><div class="bar" id="bar"></div></div>
     <ul id="tasks"></ul>
     <form class="add" id="addForm">
@@ -99,8 +100,6 @@ async function toggle(id) {
 }
 
 function render() {
-  document.getElementById('date').textContent = new Date().toLocaleDateString([], { weekday:'long', month:'long', day:'numeric' });
-
   const who = document.getElementById('who');
   who.innerHTML = PEOPLE.map(p => `<button class="${p === person ? 'active' : ''}" data-p="${p}">${p}</button>`).join('');
   who.querySelectorAll('button').forEach(b => b.onclick = () => { person = b.dataset.p; localStorage.setItem('chores-person', person); render(); });
@@ -109,10 +108,10 @@ function render() {
   document.getElementById('count').textContent = `${done} of ${tasks.length} done`;
   document.getElementById('bar').style.width = (tasks.length ? done / tasks.length * 100 : 0) + '%';
 
-  document.getElementById('tasks').innerHTML = tasks.map(t => `
+  document.getElementById('tasks').innerHTML = [...tasks].sort((a, b) => !!a.done_by - !!b.done_by).map(t => `
     <li class="task ${t.done_by ? 'done' : ''}">
       <input type="checkbox" id="t${t.id}" ${t.done_by ? 'checked' : ''}>
-      <label for="t${t.id}">${esc(t.text)}</label>
+      <label for="t${t.id}">${esc(t.text)}<small class="muted">Added ${fmt(t.created_at)}${t.done_by ? ` · Done ${fmt(t.done_at)}` : ''}</small></label>
       ${t.done_by ? `<span class="badge">${esc(t.done_by)}</span>` : ''}
     </li>`).join('');
   tasks.forEach(t => document.getElementById('t' + t.id).onchange = () => toggle(t.id));
@@ -130,12 +129,6 @@ document.getElementById('addForm').onsubmit = async e => {
   input.value = '';
   await db.from('tasks').insert({ text });
   load();
-};
-document.getElementById('reset').onclick = async () => {
-  if (confirm('Untick all tasks? The log is kept.')) {
-    await db.from('tasks').update({ done_by: null, done_at: null }).not('id', 'is', null);
-    load();
-  }
 };
 document.getElementById('clearLog').onclick = async () => {
   if (confirm('Clear the whole log for everyone?')) {
